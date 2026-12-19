@@ -179,6 +179,16 @@
         .project-link{color:#fff}
       }
       @media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} }
+
+      /* Owner edit (password-gated, local) */
+      .owner-edit{background:none;border:none;color:var(--faint);font:inherit;font-size:.82rem;cursor:pointer;padding:4px 2px;text-decoration:underline;text-underline-offset:3px}
+      .owner-edit:hover{color:var(--teal-dark)}
+      body.editing [contenteditable="true"]{outline:1.5px dashed var(--teal);outline-offset:3px;border-radius:4px}
+      .edit-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;background:var(--navy);color:#fff;padding:10px 14px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:96vw}
+      .edit-bar button{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;padding:7px 14px;font:inherit;font-size:.88rem;font-weight:600;cursor:pointer}
+      .edit-bar button:hover{background:rgba(255,255,255,.25)}
+      .edit-bar .primary{background:var(--teal);border-color:var(--teal)}
+      @media print{.owner-edit,.edit-bar{display:none!important}}
     </style>
   </head>
   <body>
@@ -417,7 +427,7 @@
         <div class="foot">
           <footer>
             <span>Md. Asaduzzaman · Dhaka, Bangladesh</span>
-            <span><a href="mailto:asadujjamanraju25@gmail.com">asadujjamanraju25@gmail.com</a> · <a href="https://www.linkedin.com/in/asaduzzaman-audit" target="_blank" rel="noopener">LinkedIn</a></span>
+            <span><a href="mailto:asadujjamanraju25@gmail.com">asadujjamanraju25@gmail.com</a> · <a href="https://www.linkedin.com/in/asaduzzaman-audit" target="_blank" rel="noopener">LinkedIn</a> · <button type="button" class="owner-edit" id="ownerEditBtn">Owner Edit</button></span>
           </footer>
         </div>
       </article>
@@ -439,6 +449,103 @@
             navigator.clipboard.writeText(email).then(function () { done(true); }, function () { done(false); });
           } else {
             done(false);
+          }
+        });
+      })();
+    </script>
+
+    <script>
+      (function () {
+        var HASH_KEY = 'wr_owner_hash_v1';
+        var CONTENT_KEY = 'wr_content_v1';
+        var sheet = document.querySelector('.sheet');
+        if (!sheet) return;
+        var saved = null;
+        try { saved = localStorage.getItem(CONTENT_KEY); } catch (e) {}
+        if (saved) { sheet.innerHTML = saved; }
+        function sha(text) {
+          return crypto.subtle.digest('SHA-256', new TextEncoder().encode('wr-salt:' + text)).then(function (buf) {
+            return Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+          });
+        }
+        function getHash() { try { return localStorage.getItem(HASH_KEY); } catch (e) { return null; } }
+        function setHash(v) { try { localStorage.setItem(HASH_KEY, v); } catch (e) {} }
+        var bar = null;
+        function editable(on) {
+          sheet.querySelectorAll('h1,h2,h3,p,li,span,b,td').forEach(function (el) {
+            if (el.closest('button')) return;
+            if (on) el.setAttribute('contenteditable', 'true'); else el.removeAttribute('contenteditable');
+          });
+          document.body.classList.toggle('editing', on);
+        }
+        sheet.addEventListener('click', function (e) {
+          if (document.body.classList.contains('editing') && e.target.closest('a')) e.preventDefault();
+        });
+        function exitEdit() { editable(false); if (bar) { bar.remove(); bar = null; } }
+        function cleanSheetHTML() {
+          var clone = sheet.cloneNode(true);
+          clone.querySelectorAll('[contenteditable]').forEach(function (el) { el.removeAttribute('contenteditable'); });
+          var btn = clone.querySelector('#ownerEditBtn');
+          return clone.innerHTML;
+        }
+        function showBar() {
+          bar = document.createElement('div');
+          bar.className = 'edit-bar';
+          bar.innerHTML = '<button type="button" class="primary" id="ebSave">Save</button>' +
+            '<button type="button" id="ebPublish">Publish (download)</button>' +
+            '<button type="button" id="ebPass">Change Password</button>' +
+            '<button type="button" id="ebReset">Reset</button>' +
+            '<button type="button" id="ebExit">Exit</button>';
+          document.body.appendChild(bar);
+          bar.querySelector('#ebSave').onclick = function () {
+            try { localStorage.setItem(CONTENT_KEY, cleanSheetHTML()); alert('Saved in this browser. Use Publish to download the updated file for GitHub.'); }
+            catch (e) { alert('Save failed in this browser.'); }
+          };
+          bar.querySelector('#ebPublish').onclick = function () {
+            try { localStorage.setItem(CONTENT_KEY, cleanSheetHTML()); } catch (e) {}
+            var root = document.documentElement.cloneNode(true);
+            root.querySelectorAll('[contenteditable]').forEach(function (el) { el.removeAttribute('contenteditable'); });
+            var b = root.querySelector('.edit-bar'); if (b) b.remove();
+            var bd = root.querySelector('body'); if (bd) bd.classList.remove('editing');
+            var doc = '<!doctype html>\n' + root.outerHTML;
+            var blob = new Blob([doc], { type: 'text/html' });
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob); a.download = 'index.html'; a.click();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+            alert('Updated index.html downloaded. Upload it to the GitHub repository (or send it to Muse) to publish for everyone.');
+          };
+          bar.querySelector('#ebPass').onclick = function () {
+            var cur = prompt('Current password:'); if (cur === null) return;
+            sha(cur).then(function (h) {
+              if (h !== getHash()) { alert('Current password is incorrect.'); return; }
+              var nw = prompt('New password (at least 6 characters):'); if (nw === null) return;
+              if (nw.length < 6) { alert('Password must be at least 6 characters.'); return; }
+              var cf = prompt('Confirm new password:'); if (cf !== nw) { alert('Passwords do not match.'); return; }
+              sha(nw).then(function (nh) { setHash(nh); alert('Password changed.'); });
+            });
+          };
+          bar.querySelector('#ebReset').onclick = function () {
+            if (!confirm('Discard locally saved edits and reload the published version?')) return;
+            try { localStorage.removeItem(CONTENT_KEY); } catch (e) {}
+            location.reload();
+          };
+          bar.querySelector('#ebExit').onclick = exitEdit;
+        }
+        document.addEventListener('click', function (e) {
+          if (!e.target.closest('#ownerEditBtn')) return;
+          if (document.body.classList.contains('editing')) return;
+          var stored = getHash();
+          if (!stored) {
+            var nw = prompt('Set your Owner Edit password (at least 6 characters):'); if (nw === null) return;
+            if (nw.length < 6) { alert('Password must be at least 6 characters.'); return; }
+            var cf = prompt('Confirm password:'); if (cf !== nw) { alert('Passwords do not match.'); return; }
+            sha(nw).then(function (h) { setHash(h); editable(true); showBar(); alert('Password set. Edit mode is on — click any text to change it, then Save.'); });
+          } else {
+            var pw = prompt('Owner Edit password:'); if (pw === null) return;
+            sha(pw).then(function (h) {
+              if (h === stored) { editable(true); showBar(); }
+              else alert('Incorrect password.');
+            });
           }
         });
       })();
