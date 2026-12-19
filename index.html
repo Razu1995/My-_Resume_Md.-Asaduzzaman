@@ -472,6 +472,16 @@
             return Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
           });
         }
+        function verify(text, stored) {
+          return sha(text).then(function (h) {
+            if (h === stored) return true;
+            return crypto.subtle.digest('SHA-256', new TextEncoder().encode('wr-salt:' + text)).then(function (buf) {
+              var old = Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+              if (old === stored) { setHash(h); return true; }
+              return false;
+            });
+          });
+        }
         function getHash() { if (SYNCED_HASH) return SYNCED_HASH; try { return localStorage.getItem(HASH_KEY); } catch (e) { return null; } }
         function setHash(v) { try { localStorage.setItem(HASH_KEY, v); } catch (e) {} }
         var bar = null;
@@ -522,8 +532,8 @@
           };
           bar.querySelector('#ebPass').onclick = function () {
             var cur = prompt('Current password:'); if (cur === null) return;
-            sha(cur).then(function (h) {
-              if (h !== getHash()) { alert('Current password is incorrect.'); return; }
+            verify(cur, getHash()).then(function (ok) {
+              if (!ok) { alert('Current password is incorrect.'); return; }
               var nw = prompt('New password (at least 6 characters):'); if (nw === null) return;
               if (nw.length < 6) { alert('Password must be at least 6 characters.'); return; }
               var cf = prompt('Confirm new password:'); if (cf !== nw) { alert('Passwords do not match.'); return; }
@@ -548,8 +558,8 @@
             sha(nw).then(function (h) { setHash(h); editable(true); showBar(); alert('Password set in this browser. Press Publish (download) and send the file to Muse / upload to GitHub — then this password will work on every device.'); });
           } else {
             var pw = prompt('Owner Edit password:'); if (pw === null) return;
-            sha(pw).then(function (h) {
-              if (h === stored) { editable(true); showBar(); }
+            verify(pw, stored).then(function (ok) {
+              if (ok) { editable(true); showBar(); }
               else alert('Incorrect password.');
             });
           }
